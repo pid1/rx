@@ -2370,12 +2370,12 @@ BLACKLIST
     #
     # A new rxd release is a PR here changing RXD_VERSION and RXD_SHA256.
     # The release build is reproducible, so this is also what
-    # scripts/release.py makes from the v0.6.4 tag.
+    # scripts/release.py makes from the v0.6.5 tag.
     # RX_RXD_TARBALL=/path/rxd-X.Y.Z.tar.gz installs that file instead of
     # downloading, for trying a build before it is published; it must still
     # match RXD_SHA256.
-    local RXD_VERSION=0.6.4
-    local RXD_SHA256=576d6c2c187373622eff473a74389af75d4cab9181da24bd166cfdeff7bdd8de
+    local RXD_VERSION=0.6.5
+    local RXD_SHA256=8669cc47ec9118e0120570d60edbb92435162137bf89487cdfd7f5008a31fdc4
     local rxd_tar="rxd-${RXD_VERSION}.tar.gz"
     local rxd_url="https://github.com/pid1/rxd/releases/download/v${RXD_VERSION}/${rxd_tar}"
     local rxd_cache="/var/cache/rx/${rxd_tar}"
