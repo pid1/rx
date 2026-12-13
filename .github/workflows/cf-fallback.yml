@@ -42,6 +42,16 @@ jobs:
         run: |
           set -euo pipefail
 
+          # A newer push has its own run. Without this, the older run finds the
+          # newer commit live, reads it as stale, and deploys over it.
+          head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main has moved on to ${head:0:7}; leaving it to that run." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # /.build-id is served with Cache-Control: no-store, so this reads
           # the deployed Worker rather than an edge copy of an older one.
           if ! live=$(curl -fsS --max-time 20 --retry 3 --retry-delay 5 "${SITE}/.build-id"); then
