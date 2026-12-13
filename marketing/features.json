@@ -1,0 +1,258 @@
+{
+  "schema": "cygnus-project/1",
+  "project": {
+    "slug": "rx",
+    "name": "rx",
+    "owner": "pid1",
+    "kind": "Field station setup",
+    "tagline": "Turn a uConsole into a radio field station with one script",
+    "free": true,
+    "intro": "Comms for when the infrastructure isn't there. One script turns a ClockworkPi uConsole into a field receiver with JS8 and WSPR decoding, a LoRa mesh node with offline maps, and a clock that stays right without a network.",
+    "status": "stable",
+    "repo_url": "https://github.com/pid1/rx",
+    "license": "Open source, BSD 3-Clause",
+    "license_url": "https://opensource.org/license/bsd-3-clause",
+    "cost": "Nothing for the software. The hardware is a uConsole with a CM4 and an AIO v2 board.",
+    "requirements": [
+      "A ClockworkPi uConsole with a CM4 Lite",
+      "The HackerGadgets AIO v2 board: SDR, LoRa, GPS and clock",
+      "Rex's Debian Bookworm image on a microSD card",
+      "An upconverter such as the Ham It Up, for HF"
+    ]
+  },
+  "updated": "2026-12-03",
+  "facts": [
+    {
+      "icon": "scale",
+      "text": "Open source"
+    },
+    {
+      "icon": "wifi-off",
+      "text": "Works off-grid"
+    },
+    {
+      "icon": "repeat",
+      "text": "Safe to run again"
+    }
+  ],
+  "sections": [
+    {
+      "id": "radio",
+      "title": "On the air"
+    },
+    {
+      "id": "device",
+      "title": "The device"
+    },
+    {
+      "id": "trust",
+      "title": "Built to be trusted"
+    }
+  ],
+  "features": [
+    {
+      "id": "radio",
+      "title": "Switch radios with one word",
+      "line": "`radio NAME` closes what's running and brings the next setup up, tuned and playing, where you left it.",
+      "icon": "radio",
+      "section": "radio",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "profiles"
+    },
+    {
+      "id": "mesh",
+      "title": "A mesh node in the same case",
+      "line": "Run Meshtastic or MeshCore on the built-in LoRa radio, with messaging, node lists and map tiles stored on the card.",
+      "icon": "network",
+      "section": "radio",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "mesh"
+    },
+    {
+      "id": "one-script",
+      "title": "One script, start to finish",
+      "line": "It sets up the radio, the mesh, the clock, the desktop and the firewall. Run it again any time: a run that changes nothing writes nothing.",
+      "icon": "terminal",
+      "section": "trust",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "install"
+    },
+    {
+      "id": "decode",
+      "title": "JS8 and WSPR decoded",
+      "line": "rxd, installed at a pinned release, decodes both and maps the stations it hears offline.",
+      "icon": "message-square-text",
+      "section": "radio",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "time",
+      "title": "Time without a network",
+      "line": "GPS pulses, a battery-backed clock and chrony keep time good enough for JS8 with no internet.",
+      "icon": "satellite",
+      "section": "device",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "desktop",
+      "title": "A desktop for a 5-inch screen",
+      "line": "i3 with Alt as the modifier, Atkinson Hyperlegible type, and a screen that stays on.",
+      "icon": "monitor",
+      "section": "device",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "power",
+      "title": "Power rails on demand",
+      "line": "Switch the GPS, LoRa, SDR and USB on or off from one command.",
+      "icon": "plug-zap",
+      "section": "device",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "maint",
+      "title": "One command to stay current",
+      "line": "`sudo maint` upgrades packages and reapplies the setup, with the kernel held so an update can't take the display away.",
+      "icon": "wrench",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "closed",
+      "title": "Closed by default",
+      "line": "Inbound traffic is denied except SSH with keys, and the tuning page from your own network.",
+      "icon": "shield-check",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "quiet-tx",
+      "title": "Quiet until asked",
+      "line": "No mesh runs at boot, and neither mesh ever sends your position.",
+      "icon": "volume-x",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "dry-run",
+      "title": "See it before it runs",
+      "line": "Add `--dry-run` to see what would change, or `--only` to run one part.",
+      "icon": "eye",
+      "section": "trust",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "tab",
+      "title": "Tab completion",
+      "line": "Profile names and mesh contacts complete as you type.",
+      "icon": "keyboard",
+      "section": "device",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "chirp",
+      "title": "CHIRP included",
+      "line": "Program your handhelds from the same device.",
+      "icon": "radio-receiver",
+      "section": "device",
+      "size": "detail",
+      "status": "shipped"
+    }
+  ],
+  "exhibits": {
+    "profiles": {
+      "type": "terminal",
+      "title": "radio",
+      "text": "$ radio\n  ghostnet        7.1070 MHz USB   JS8 GhostNet, 40 m\n  js8             7.0780 MHz USB   JS8, 40 m\n  js8-20m        14.0780 MHz USB   JS8, 20 m\n  wspr            7.0386 MHz USB   WSPR, 40 m\n  wspr-20m       14.0956 MHz USB   WSPR, 20 m\n  vhf           146.5200 MHz FM    2 m calling\n  uhf           446.0000 MHz FM    70 cm calling",
+      "source": "Output of `radio` from rxd, trimmed",
+      "caption": "The receiver's profiles, trimmed. Every band has its own."
+    },
+    "mesh": {
+      "type": "terminal",
+      "title": "radio mesh",
+      "text": "$ radio meshtastic        # or: radio meshcore\n$ radio mesh nodes        # who has been heard\n$ radio mesh send Checking in from the trailhead\n$ radio mesh dm NAME On my way",
+      "source": "Commands from README.md"
+    },
+    "install": {
+      "type": "terminal",
+      "title": "uConsole",
+      "text": "$ curl -fsSL pid1.space/rx | sudo bash -s -- --dry-run\n# read what it would change, then\n$ curl -fsSL pid1.space/rx | sudo bash\n$ sudo reboot\n\n$ radio ghostnet\n$ chronyc sources\n$ radio mesh nodes",
+      "source": "Commands from README.md"
+    }
+  },
+  "steps": [
+    {
+      "title": "Flash the card",
+      "line": "Write Rex's image to a microSD card and finish its first-boot wizard."
+    },
+    {
+      "title": "Run the script",
+      "line": "One line sets up everything, then reboot."
+    },
+    {
+      "title": "Listen",
+      "line": "`radio ghostnet` tunes 7.107 MHz and starts decoding. `radio noaa` switches to weather."
+    },
+    {
+      "title": "Go off-grid",
+      "line": "The clock and the maps keep working with no network."
+    },
+    {
+      "title": "Keep it current",
+      "line": "Run `sudo maint` when you're back online."
+    }
+  ],
+  "install": {
+    "heading": "Set up a uConsole",
+    "intro": "Start from a fresh card, after Rex's first-boot wizard has made your account.",
+    "button": "Set one up",
+    "nav": "Set up",
+    "commands": [
+      {
+        "label": "See what it would do",
+        "code": "curl -fsSL pid1.space/rx | sudo bash -s -- --user NAME --dry-run"
+      },
+      {
+        "label": "Set it up",
+        "code": "curl -fsSL pid1.space/rx | sudo bash -s -- --user NAME\nsudo reboot"
+      },
+      {
+        "label": "Listen",
+        "code": "radio\nradio ghostnet"
+      }
+    ],
+    "after": "Replace NAME with the account you made.",
+    "docs_url": "https://github.com/pid1/rx/blob/main/docs/install.md",
+    "docs_label": "Installation guide"
+  },
+  "limits": [
+    {
+      "title": "One hardware target",
+      "line": "It's written for the CM4 uConsole with the AIO v2 board."
+    },
+    {
+      "title": "Some settings are local",
+      "line": "Mesh channels and a few station presets are for North Texas. Change them for your area."
+    },
+    {
+      "title": "One switch is yours",
+      "line": "Below 30 MHz the Ham It Up needs its physical switch flipped. `radio` tells you when."
+    }
+  ],
+  "assets": {
+    "mark": "assets/mark.svg",
+    "hero": "assets/hero.svg"
+  }
+}
