@@ -81,7 +81,7 @@ main() {
   local BEGIN_MARK='# >>> uconsole-setup >>>'
   local END_MARK='# <<< uconsole-setup <<<'
 
-  local ALL_SECTIONS=(base firewall desktop claude aio rtc gps lora sdr ham tailscale)
+  local ALL_SECTIONS=(base firewall desktop wifi claude aio rtc gps lora sdr ham tailscale)
 
   # Hardware groups. The account created by the image's first-boot wizard is
   # not in these, and no AIO peripheral works non-root without them.
@@ -644,8 +644,8 @@ MAINT
 
     write_file /etc/rx/firewall.nft 0644 <<'NFT'
 #!/usr/sbin/nft -f
-# Managed by rx/setup.sh — inbound: SSH, rxd's HTTP from the LAN, and
-# replies. Loaded by rx-firewall.service. Replaces only its own table, never
+# Managed by rx/setup.sh — inbound: SSH, rxd's HTTP from the LAN, DHCP on
+# the fallback Wi-Fi while it is up, and replies. Loaded by rx-firewall.service. Replaces only its own table, never
 # the ruleset.
 
 table inet rx_firewall
@@ -661,6 +661,11 @@ table inet rx_firewall {
     set lan6 {
         type ipv6_addr; flags interval;
         elements = { fc00::/7, fe80::/10 }
+    }
+    # The Wi-Fi interface, only while it is this device's own access point:
+    # rx-wifi adds and removes it. On anybody else's network it is empty.
+    set ap_ifs {
+        type ifname;
     }
 
     chain input {
@@ -686,6 +691,10 @@ table inet rx_firewall {
         ip saddr @lan4 tcp dport 8073 accept
         ip6 saddr @lan6 tcp dport 8073 accept
         iifname "tailscale0" tcp dport 8073 accept
+
+        # A phone joining the fallback Wi-Fi asking for an address. Phones on
+        # it are 10.0.0.0/24, so @lan4 already admits them to rxd.
+        iifname @ap_ifs meta nfproto ipv4 udp sport 68 udp dport 67 accept
     }
 
     # Not a router.
@@ -728,7 +737,7 @@ FWUNIT
     else
       warn "firewall rules failed to parse; NOT loaded — the device is unfiltered"
     fi
-    note "Firewall: nothing reaches this device unsolicited except SSH on 22, and rxd's HTTP on 8073 from private addresses and Tailscale. Other machines can no longer resolve clockworkpi.local (mDNS answers are inbound); use its IP or Tailscale name. Rules: /etc/rx/firewall.nft; 'sudo nft list table inet rx_firewall'."
+    note "Firewall: nothing reaches this device unsolicited except SSH on 22, and rxd's HTTP on 8073 from private addresses and Tailscale (and DHCP on the fallback Wi-Fi, only while it is up). Other machines can no longer resolve clockworkpi.local (mDNS answers are inbound); use its IP or Tailscale name. Rules: /etc/rx/firewall.nft; 'sudo nft list table inet rx_firewall'."
   fi
 
   # ----------------------------------------------------------------- desktop
@@ -876,6 +885,11 @@ for_window [title="^Meshtastic"] move to workspace number 3
 # active profile back up as the rxd@PROFILE user service, already playing,
 # rather than starting rxd by hand.
 exec --no-startup-id radio resume
+
+# The fallback Wi-Fi's name and password, full screen, once each time that
+# network comes up. q closes it; 'radio wifi' opens it again.
+for_window [class="^rx-wifi$"] fullscreen enable
+exec --no-startup-id /usr/local/bin/radio-wifi --watch
 
 bar {
         status_command i3status
@@ -1144,6 +1158,1238 @@ AUTOLOGIN
     note "Display: blanking and power management are off at every layer — Xorg (10-no-blanking.conf), logind (IdleAction=ignore), the kernel console (consoleblank=0, needs the reboot) and xset in .xinitrc. Nothing locks or blanks the screen. Mod+Shift+b kills the backlight deliberately, Mod+Shift+n restores it."
     note "Desktop: screen rotation is detected at X startup, so it is a no-op if the image already rotates the panel. If it lands sideways, edit ~/.xinitrc."
     note "Wi-Fi on a Lite image: 'sudo raspi-config' (System Options -> Wireless LAN), or nmtui if NetworkManager is in use."
+  fi
+
+  # -------------------------------------------------------------------- wifi
+
+  # Fallback Wi-Fi: with no saved network in range, the uConsole is its own
+  # access point, so a phone can reach rxd and SSH with no router or internet
+  # around. rx-wifi (root, a service) decides when; radio-wifi ('radio wifi')
+  # is the command, and the screen that shows how to join.
+  #
+  # Not left to NetworkManager's autoconnect priorities: those can start an
+  # access point before the first scan has found the network at home, and
+  # nothing then goes back.
+  if want wifi; then
+    section "Fallback Wi-Fi"
+    # dnsmasq-base is the program without Debian's dnsmasq service.
+    apt_install python3 iw dnsmasq-base
+    apt_install_opt qrencode
+
+    write_file /usr/local/share/rx/wifi-words 0644 <<'WIFIWORDS'
+able about above acorn actor adapt adopt adult after again agent agile agree ahead alarm
+album alert alike alive alley allow alone along aloud alpha amber ample ankle apple apply
+apron arena argue arise armor army aroma arrow aside atlas attic audio aunt avoid awake
+award aware away awful axis baby back bacon badge bagel baker ball balm band banjo bank
+barge bark barn basil basin basis batch bath beach beam bean beard beast beat begin being
+bell below belt bench bend berry best bike bird birth bison black blade blank blast blaze
+blend bless blimp blink block bloom blue bluff blunt blur blush board boast boat body bold
+bolt bond bone bonus book boost boot booth born both bowl brain brand brass brave bread
+breed brick bride brief bring brisk broad broom broth brown brush bugle build built bulb
+bulk bunch bunny burst bush bushy busy buzz cabin cable cake calf call calm camel camp canal
+candy cane canoe cape card cargo carol carry cart carve case cash cast cause cedar chain
+chair chalk champ chant charm chart chase cheek cheer chess chest chew chief child chili
+chill chime chin chip choir chop chord civic claim clam clap class claw clay clean clear
+clerk click cliff climb clip cloak clock close cloth cloud clove clown club clue coach coal
+coast coat cobra cocoa coil coin cold color comb come comet comic cook cool copy coral cord
+core cork corn cost couch cough count court cover cozy crab craft crane crate crawl crazy
+cream creek crew crib crisp crop cross crowd crown crumb crust cube cubic curb cure curl
+curly curve cycle daily dairy daisy dance dark dart dash data date dawn decal deck deep
+delay delta dense desk dial diary diner dirt dish disk dive diver dock dodge dome door dose
+dough dove down dozen draft drama draw dream dress drift drill drink drive drop drum duck
+dune dusk dust duty eager eagle early earn earth ease east easy echo edge edit eight elbow
+elder elect elite empty enjoy enter entry equal equip essay even event every exact exam exit
+extra fable fact fair fairy fall fame fancy farm fast favor feast fence fern ferry fetch
+fiber field fifth fifty film final finch find fine fire firm first fish five flag flake
+flame flash flat fleet flex flick flint flip float flock flood floor flora flow fluid flute
+foam focus foggy foil fold folk food foot force forge fork form forty forum found frame free
+fresh frog front frost fruit fuel full funny fuse fuzzy gain game gate gauge gear ghost
+giant gift give given glad glass gleam glide globe glory glove glow glue goal goat gold golf
+good goose grab grace grade grain grand grant grape graph grass gravy gray great green greet
+grid grill grin grip group grove grow guard guess guest guide gulf gust habit half hall hand
+handy happy hard harp hasty hatch hawk hazel head heap heart heat heavy hedge hello help
+herb hero hike hill hint hive hobby hold home honey honor hood hoof hook hoop hope horn
+horse hose host hotel house hover human humor hurry husky icing icon idea igloo image inch
+index inlet inner input iris iron item ivory jade jazz jeans jelly jewel join joke jolly
+judge juice juicy july jumbo jump june kayak keen keep kelp kick kind king kite kitty kiwi
+knack knee knife knob knock knot know known koala label lace lady lake lamb lamp land lane
+large laser last latch late later laugh lava lawn layer lazy lead leaf leap learn leave left
+legal lemon lens level lever light like lilac lily limb lime limit line linen lion list
+llama load loaf lobby local lodge logic long look loop loose loud love loyal lucky lunar
+lunch lung lyric magic major make mango many maple march mark marsh mask match maybe mayor
+meal mean medal media melon melt menu merry mesh metal meter might mild mile milk mill mind
+mine mint misty mixer model mole money month mood moon moose moral more moss most motel moth
+motor mount mouse mouth move movie much muddy mule mural music myth nail name near neat neck
+need nest never news next nice nine noble noise noon north nose note novel nurse nylon oasis
+ocean offer often olive onion open opera orbit order otter outer oval oven over owner pack
+page paint pair palm panda panel paper park part party pass pasta paste patch path patio
+pause peach peak pear pearl pecan pedal penny perch perky petal phone photo piano pick pilot
+pinch pine pink pipe pitch pivot pixel pizza place plaid plan plant plate play plaza plot
+plow plug plum plus poem poet point polar pole polka pond pony pool poppy porch port post
+pouch pound power press price pride prime print prism prize proof proud prune pull pulse
+puma pump punch pupil puppy pure push quack quail quake quart queen quest quick quiet quill
+quilt quite quiz quote race radar radio raft rail rain rainy raise rake ramp ranch range
+rank rapid raven razor reach react read ready reef relax relay remix rent reply rest rice
+rich ride ridge ring rinse ripe ripen rise river roast robe robin robot rock rocky rodeo
+role roll roof room root rope rose rough round route rover royal ruby rugby ruler rural
+rusty safe sage salad salsa salt same sand sandy satin sauce save scale scarf scene scent
+scoop scope score scout scrub seal seat seed seek seem self sell send sense serve seven
+shade shake shape share shark sharp shawl sheep shelf shell shift shine shiny ship shirt
+shoe shop shore short shout show shrub side sign silk silly sing sink siren sixth sixty size
+skate skill skirt slab slate sled sleek sleep sleet slice slide slim slope slow small smart
+smell smile snack snail snake sneak snow snowy soap soar sock soda sofa soft soil solar
+solid solo solve song soon sort sound soup south space spark speak spear speed spell spend
+spice spicy spike spin spoke spoon sport spot spray squad squid stack staff stage stair
+stamp stand star stare start state stay steam steep stem step stew stick still stir stone
+stool stop store stork storm story stove straw study stump style sugar suit sunny super surf
+sushi swamp swan swift swim swing syrup table take talk tall tame tango tank tape task taste
+tasty taxi teach team tell tent term test text thank thick thin thing think third thorn
+three throw thumb tick tidal tide tidy tiger tile time tiny tire title toad toast today
+token tone tool tooth topic torch total touch tough tour towel tower town track trade trail
+train tray treat tree trend trial tribe trick trim trio trip trout truck true trunk trust
+truth tuba tube tulip tuna tune turf turn tutor twice twig twin twirl twist type ultra uncle
+under union unit unite untie upper urban usual valid value valve vapor vase vast verb verse
+video view villa vine vinyl visit visor vital vivid vocal voice voter wafer wage wagon wake
+walk wall waltz want warm wash wasp watch water wave wavy weave well west whale wharf wheat
+wheel whip white wide wild wind wing wire wise wish wolf wool word work world worth woven
+wrap wren wrist yacht yard yarn year yeast yoga young youth zebra zero zesty zone zoom
+WIFIWORDS
+
+    write_file /usr/local/sbin/rx-wifi 0755 <<'RXWIFI'
+#!/usr/bin/env python3
+"""Managed by rx/setup.sh: the uConsole's own Wi-Fi, for when no saved network
+is in range.
+
+  rx-wifi run            the service: decide when the access point is up
+  rx-wifi init           make /etc/rx/wifi.conf (name, password) if missing
+  rx-wifi status         what it is doing, as JSON
+  rx-wifi credentials    the name and password, as JSON
+  rx-wifi set            change them: JSON {"name":, "password":} on stdin;
+                         a null password makes three new words
+  rx-wifi on|off|auto    by hand, until changed or the next reboot
+
+Run as root; radio-wifi calls it through sudo.
+
+There is one radio, so it is either on a saved network or the access point.
+In auto, the access point starts once NetworkManager has finished at least two
+scans over at least 30 s without seeing a saved network. It stops only to go
+back to a saved network, and only after nobody has been connected for five
+minutes.
+"""
+import fcntl
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+
+CONF = "/etc/rx/wifi.conf"
+WORDS = "/usr/local/share/rx/wifi-words"
+PROFILE = "rx-fallback-ap"
+PROFILE_UUID = "6c1f7a52-0f0e-4d0b-9a57-7a1d7b0c8073"
+PROFILE_FILE = "/etc/NetworkManager/system-connections/%s.nmconnection" % PROFILE
+RUN = "/run/rx/wifi"
+ADDRESS = "10.0.0.1"
+DEFAULT_NAME = "uconsole"
+
+TICK = 5            # seconds between looks at the radio
+SEARCH = 30         # look for a saved network this long before giving up on it
+STUCK = 120         # a saved network is in range but won't connect
+QUIET = 300         # nobody connected for this long before leaving the AP
+LOOK = 300          # between looks for a saved network while the AP stays up
+LOOK_BLIND = 900    # the same, when the AP has to come down to look
+RETRY = 900         # after a saved network was seen but wouldn't connect
+
+
+def clock():
+    # LastScan below is in this clock's milliseconds.
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def log(msg):
+    print("rx-wifi: " + msg, flush=True)
+
+
+def run(*argv, timeout=60):
+    """(exit code, output); 127 when the program isn't there."""
+    env = dict(os.environ, LC_ALL="C", PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+    try:
+        p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return 127, ""
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    return p.returncode, p.stdout
+
+
+def write(path, text, mode):
+    """Atomically, and never readable more widely than mode."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".new"
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        os.fchmod(fd, mode)
+        fh.write(text)
+        fh.flush()
+        os.fsync(fd)
+    os.replace(tmp, path)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+# ----------------------------------------------------------- name and password
+
+def new_password():
+    words = read(WORDS).split()
+    if len(words) < 1000:
+        sys.exit("rx-wifi: %s is missing or short; run setup.sh --only wifi" % WORDS)
+    while True:
+        password = "".join(secrets.choice(words) for _ in range(3))
+        # At most 14, so it fits the screen on one line in the largest size.
+        if 12 <= len(password) <= 14:
+            return password
+
+
+def problem(name, password):
+    """Why these can't be used, or None."""
+    if not re.fullmatch(r"[\x20-\x7e]{1,32}", name) or name != name.strip():
+        return "the name must be 1 to 32 plain letters, digits or symbols"
+    if not re.fullmatch(r"[\x20-\x7e]{8,63}", password) or password != password.strip():
+        return "the password must be 8 to 63 plain letters, digits or symbols"
+    return None
+
+
+def credentials():
+    found = {}
+    for line in read(CONF).splitlines():
+        key, sep, value = line.partition("=")
+        if sep and not key.startswith("#"):
+            found[key.strip()] = value.strip()
+    return found.get("name", ""), found.get("password", "")
+
+
+def save(name, password):
+    write(CONF, "# The uConsole's own Wi-Fi: made once by rx/setup.sh, then left alone.\n"
+                "# Change it here or with 'radio wifi set'. Name 1-32 characters,\n"
+                "# password 8-63. Readable by root only.\n"
+                "name=%s\npassword=%s\n" % (name, password), 0o600)
+
+
+def init():
+    if os.path.exists(CONF):
+        os.chmod(CONF, 0o600)
+        why = problem(*credentials())
+        if why:
+            sys.exit("rx-wifi: %s is not usable (%s); left as it is. Fix it with: radio wifi set" % (CONF, why))
+        print("rx-wifi: kept the existing name and password")
+    else:
+        save(DEFAULT_NAME, new_password())
+        print("rx-wifi: made a name and password ('radio wifi' shows them)")
+
+
+def keyfile(name, password):
+    """The access point as a NetworkManager profile. It never connects by
+    itself. 'manual' rather than 'shared' addressing: 'shared' would also turn
+    on forwarding and NAT, and this shares no internet."""
+    psk = password.replace("\\", "\\\\")
+    return """# Managed by rx-wifi, from %s.
+[connection]
+id=%s
+uuid=%s
+type=wifi
+autoconnect=false
+
+[wifi]
+mode=ap
+band=bg
+channel=6
+powersave=2
+ssid=%s
+
+[wifi-security]
+key-mgmt=wpa-psk
+proto=rsn;
+pairwise=ccmp;
+group=ccmp;
+pmf=1
+wps-method=1
+psk=%s
+
+[ipv4]
+method=manual
+address1=%s/24
+
+[ipv6]
+method=disabled
+""" % (CONF, PROFILE, PROFILE_UUID, "".join("%d;" % b for b in name.encode()), psk, ADDRESS)
+
+
+# --------------------------------------------------------------- NetworkManager
+
+def fields(line):
+    """One line of nmcli -t, which escapes ':' and '\\' with a backslash."""
+    out, cur, i = [], "", 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line):
+            cur += line[i + 1]
+            i += 1
+        elif line[i] == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += line[i]
+        i += 1
+    return out + [cur]
+
+
+def device():
+    """(name, state, connection) of the Wi-Fi device; None without one.
+    Raises OSError when NetworkManager can't answer."""
+    rc, out = run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status")
+    if rc:
+        raise OSError("NetworkManager isn't running")
+    rows = sorted(f for f in map(fields, out.splitlines()) if len(f) == 4 and f[1] == "wifi")
+    rows.sort(key=lambda f: f[2] == "unmanaged")
+    return (rows[0][0], rows[0][2], rows[0][3]) if rows else None
+
+
+def wifi_blocked():
+    rc, out = run("nmcli", "-t", "-f", "WIFI-HW,WIFI", "radio")
+    return rc == 0 and "disabled" in fields(out.strip())
+
+
+def saved():
+    """{SSID: hidden} of the networks NetworkManager would join by itself."""
+    out = {}
+    rows = run("nmcli", "-t", "-f", "UUID,TYPE,AUTOCONNECT", "connection", "show")[1]
+    for row in map(fields, rows.splitlines()):
+        if len(row) != 3 or row[1] != "802-11-wireless" or row[2] != "yes" or row[0] == PROFILE_UUID:
+            continue
+        text = run("nmcli", "-t", "-f", "802-11-wireless.ssid,802-11-wireless.mode,802-11-wireless.hidden",
+                   "connection", "show", row[0])[1]
+        conf = dict(line.partition(":")[::2] for line in text.splitlines())
+        if conf.get("802-11-wireless.mode", "") in ("", "infrastructure") and conf.get("802-11-wireless.ssid"):
+            out[conf["802-11-wireless.ssid"]] = conf.get("802-11-wireless.hidden") == "yes"
+    return out
+
+
+def visible(dev):
+    rows = run("nmcli", "-t", "-f", "SSID", "device", "wifi", "list", "ifname", dev, "--rescan", "no")[1]
+    return {fields(line)[0] for line in rows.splitlines()}
+
+
+def last_scan(dev):
+    """When the last finished scan ended, in clock() seconds; None if none has."""
+    path = run("nmcli", "-g", "GENERAL.DBUS-PATH", "device", "show", dev)[1].strip()
+    if not path.startswith("/"):
+        return None
+    rc, out = run("busctl", "--system", "get-property", "org.freedesktop.NetworkManager", path,
+                  "org.freedesktop.NetworkManager.Device.Wireless", "LastScan")
+    m = re.fullmatch(r"x (\d+)", out.strip())
+    return int(m.group(1)) / 1000 if rc == 0 and m else None
+
+
+# ------------------------------------------------------------------ the driver
+
+def clients(dev):
+    """How many devices are connected to the access point; None if unknown."""
+    rc, out = run("iw", "dev", dev, "station", "dump")
+    return len(re.findall(r"^Station ", out, re.M)) if rc == 0 else None
+
+
+def scan_on_ap(dev):
+    """SSIDs seen while the access point stays up; None when this driver can't
+    do that, False when it was only busy."""
+    rc, out = run("iw", "dev", dev, "scan", "ap-force")
+    if rc == 0:
+        raw = re.findall(r"^\tSSID: (.*)$", out, re.M)
+        return {re.sub(rb"\\x([0-9a-f]{2})", lambda m: bytes([int(m.group(1), 16)]),
+                       s.encode()).decode("utf-8", "replace") for s in raw}
+    return None if rc in (127, 161) or "not supported" in out else False
+
+
+def country():
+    """The regulatory domain in force, or "" when none is set."""
+    m = re.search(r"^country (\w\w):", run("iw", "reg", "get")[1], re.M)
+    return m.group(1) if m and m.group(1) not in ("00", "99") else ""
+
+
+# ------------------------------------------------------------------ the service
+
+def mode():
+    text = read(RUN + "/mode").strip()
+    return text if text in ("on", "off") else "auto"
+
+
+def stamp():
+    try:
+        return os.stat(CONF).st_mtime_ns
+    except OSError:
+        return 0
+
+
+class Service:
+    def __init__(self):
+        try:
+            old = json.loads(read(RUN + "/status.json"))
+        except ValueError:
+            old = {}
+        # One number per stretch on the access point, so the screen opens once
+        # for it; brief looks for a saved network don't start a new one.
+        self.session = old.get("session", 0)
+        self.applied = int(read(RUN + "/applied") or 0)
+        self.status = None
+        self.mode = mode()
+        self.dev = None          # the interface the access point was opened on
+        self.up_since = None
+        self.quiet_since = None
+        self.next_look = 0
+        self.busy_scans = 0
+        self.retry_at = 0
+        self.failures = 0
+        self.warned = False
+        self.probing = False     # down only to look for a saved network
+        self.reset_search()
+        self.country = None
+        self.country_at = -1e9
+
+    def reset_search(self):
+        self.since = None
+        self.scans = 0
+        self.mark = 0
+        self.asked = -1e9
+        self.in_range = False
+
+    def say(self, state, reason="", **extra):
+        now = clock()
+        if now - self.country_at > 300:
+            self.country, self.country_at = country(), now
+        new = dict({"mode": self.mode, "state": state, "reason": reason, "clients": 0, "network": ""}, **extra)
+        new.update(session=self.session, country=self.country, address=ADDRESS)
+        if new == self.status:
+            return
+        if not self.status or (state, reason) != (self.status["state"], self.status["reason"]):
+            log(state + (": " + reason if reason else ""))
+        self.status = new
+        write(RUN + "/status.json", json.dumps(new) + "\n", 0o644)
+
+    # The firewall admits DHCP only on interfaces in this set, so only while
+    # the access point is up. Repeated each tick: reloading the rules empties it.
+    def open_door(self, dev):
+        self.dev = dev
+        rc, _ = run("nft", "add", "element", "inet", "rx_firewall", "ap_ifs", '{ "%s" }' % dev)
+        if rc and not self.warned and run("nft", "list", "table", "inet", "rx_firewall")[0] == 0:
+            self.warned = True
+            log("the firewall has no ap_ifs set, so phones get no address; run setup.sh --only firewall")
+        unit = "rx-wifi-dhcp@%s.service" % dev
+        if run("systemctl", "is-active", "--quiet", unit)[0]:
+            run("systemctl", "reset-failed", unit)
+            if run("systemctl", "start", unit)[0]:
+                log("%s would not start; see: journalctl -u %s" % (unit, unit))
+
+    def close_door(self, dev):
+        run("systemctl", "stop", "rx-wifi-dhcp@%s.service" % dev)
+        run("nft", "flush", "set", "inet", "rx_firewall", "ap_ifs")
+        self.dev = None
+        self.up_since = None
+
+    def start_ap(self, dev, now, why):
+        if now < self.retry_at:
+            return
+        name, password = credentials()
+        bad = problem(name, password)
+        if bad:
+            self.retry_at = now + 30
+            self.say("failed", "%s: %s" % (CONF, bad))
+            return
+        self.applied = stamp()
+        write(RUN + "/applied", "%d\n" % self.applied, 0o600)
+        text = keyfile(name, password)
+        if read(PROFILE_FILE) != text:
+            write(PROFILE_FILE, text, 0o600)
+        run("nmcli", "connection", "load", PROFILE_FILE)
+        rc, out = run("nmcli", "--wait", "30", "connection", "up", "uuid", PROFILE_UUID, "ifname", dev)
+        if rc:
+            self.failures += 1
+            self.retry_at = now + min(30 * self.failures, 300)
+            last = out.strip().splitlines()
+            self.say("failed", "the access point would not start: " + (last[-1] if last else "nmcli gave up"))
+            return
+        if not self.probing:
+            self.session += 1
+        if self.in_range:     # a saved network is here but wouldn't connect
+            self.next_look = now + RETRY
+        elif not self.probing:
+            self.next_look = now + LOOK
+        self.failures, self.retry_at, self.probing = 0, 0, False
+        self.reset_search()
+        self.quiet_since = self.up_since = clock()
+        self.open_door(dev)
+        self.say("ap", why, clients=clients(dev) or 0)
+
+    def stop_ap(self, dev):
+        run("nmcli", "connection", "down", "uuid", PROFILE_UUID)
+        self.close_door(dev)
+
+    def on_ap(self, dev, now):
+        if self.up_since is None:    # already up when this service (re)started
+            self.up_since = self.quiet_since = now
+            self.next_look = max(self.next_look, now + LOOK)
+        if self.mode == "off":
+            self.stop_ap(dev)
+            self.say("off", "off by hand")
+            return
+        if stamp() != self.applied:  # the owner changed the name or password
+            self.stop_ap(dev)
+            self.start_ap(dev, now, "restarted with the new name or password")
+            return
+        self.open_door(dev)
+        n = clients(dev)
+        if n != 0:                   # unknown counts as somebody
+            self.quiet_since = now
+        self.say("ap", "on by hand" if self.mode == "on" else "no saved network in range", clients=n or 0)
+        if self.mode == "auto" and now - self.quiet_since >= QUIET and now >= self.next_look:
+            self.look(dev, now)
+
+    def look(self, dev, now):
+        """Is a saved network back? Only called while nobody is connected."""
+        names = saved()
+        self.next_look = now + LOOK
+        if not names:
+            return
+        seen = None if any(names.values()) else scan_on_ap(dev)
+        if seen is False:
+            self.busy_scans += 1
+            if self.busy_scans < 3:
+                return
+            seen = None
+        self.busy_scans = 0
+        if seen is None:
+            # NetworkManager can't scan as an access point and neither can this
+            # driver: go off the air for a few seconds, less often.
+            self.next_look = now + LOOK_BLIND
+        elif not seen & set(names):
+            return
+        if clients(dev) != 0:        # somebody joined during the scan
+            self.quiet_since = now
+            return
+        self.probing = True
+        self.stop_ap(dev)
+        self.reset_search()
+        self.say("looking", "checking for a saved network")
+
+    def search(self, dev, state, now):
+        """Not connected to anything. Give a saved network its chance first."""
+        if self.since is None:
+            self.reset_search()
+            self.since = self.mark = now
+        done = last_scan(dev)
+        if done is not None and done > self.mark:
+            self.mark = done
+            self.scans += 1
+            self.in_range = bool(set(saved()) & visible(dev))
+        connecting = state.startswith("connecting") or state == "deactivating"
+        if not connecting and now - self.asked >= 10:
+            self.asked = now
+            run("nmcli", "device", "wifi", "rescan", "ifname", dev)
+        waited = now - self.since
+        if connecting or self.in_range:
+            if waited >= STUCK:
+                self.in_range = True
+                self.start_ap(dev, now, "a saved network is in range but would not connect")
+            else:
+                self.say("looking", "joining a saved network")
+        elif self.scans >= (1 if self.probing else 2) and (self.probing or waited >= SEARCH):
+            self.start_ap(dev, now, "no saved network in range")
+        else:
+            self.say("looking", "looking for a saved network")
+
+    def tick(self):
+        now = clock()
+        new = mode()
+        if new != self.mode:
+            log("set to %s by hand" % new)
+            self.mode = new
+            self.retry_at = 0
+            if new == "auto":        # don't make the owner wait to go back
+                self.next_look = now
+                if self.quiet_since is not None and (self.status or {}).get("clients") == 0:
+                    self.quiet_since = now - QUIET
+        try:
+            found = device()
+        except OSError as exc:
+            self.reset_search()
+            self.say("waiting", str(exc))
+            return
+        if not found:
+            self.reset_search()
+            self.say("waiting", "no Wi-Fi device")
+            return
+        dev, state, connection = found
+        if connection == PROFILE:
+            if state.startswith("connected"):
+                self.on_ap(dev, now)
+            return
+        if self.up_since is not None or self.dev is not None or self.status is None:
+            self.close_door(self.dev or dev)
+        if self.mode == "off":
+            self.reset_search()
+            self.probing = False
+            if state.startswith("connected"):
+                self.say("online", "off by hand", network=connection)
+            else:
+                self.say("off", "off by hand")
+        elif wifi_blocked():
+            # Raspberry Pi images keep Wi-Fi off until its country is set. Which
+            # country is the owner's to say, so this doesn't turn it on.
+            self.reset_search()
+            self.say("blocked", "Wi-Fi is turned off. If its country was never set: "
+                                "sudo raspi-config, Localisation Options, WLAN Country")
+        elif state in ("unavailable", "unmanaged"):
+            self.reset_search()
+            self.say("waiting", "NetworkManager doesn't manage the Wi-Fi" if state == "unmanaged"
+                     else "the Wi-Fi isn't ready")
+        elif self.mode == "on":
+            self.start_ap(dev, now, "on by hand")
+        elif state.startswith("connected"):
+            self.reset_search()
+            self.probing = False
+            self.say("online", network=connection)
+        else:
+            self.search(dev, state, now)
+
+
+def serve():
+    os.makedirs(RUN, exist_ok=True)
+    lock = open(RUN + "/lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("rx-wifi: already running")
+    service = Service()
+    if run("nmcli", "--version")[0] == 127:
+        service.say("unsupported", "NetworkManager isn't installed, so there is no fallback Wi-Fi")
+        return
+    while True:
+        try:
+            service.tick()
+        except Exception as exc:     # one bad answer must not end the fallback
+            log("%s: %s" % (type(exc).__name__, exc))
+        before = (mode(), stamp())
+        for _ in range(TICK):
+            time.sleep(1)
+            if (mode(), stamp()) != before:
+                break
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) == 2 else ""
+    if cmd not in ("run", "init", "status", "credentials", "set", "on", "off", "auto"):
+        sys.exit(__doc__)
+    if os.geteuid() != 0:
+        sys.exit("rx-wifi: needs root")
+    if cmd == "run":
+        serve()
+    elif cmd == "init":
+        init()
+    elif cmd == "status":
+        print(read(RUN + "/status.json").strip() or "{}")
+    elif cmd == "credentials":
+        name, password = credentials()
+        print(json.dumps({"name": name, "password": password}))
+    elif cmd == "set":
+        try:
+            want = json.load(sys.stdin)
+            name, password = str(want["name"]), want["password"]
+        except (ValueError, KeyError, TypeError):
+            sys.exit("rx-wifi: set wants JSON with name and password on stdin")
+        password = new_password() if password is None else str(password)
+        why = problem(name, password)
+        if why:
+            sys.exit("rx-wifi: " + why)
+        if (name, password) != credentials():
+            save(name, password)
+    else:
+        write(RUN + "/mode", cmd + "\n", 0o644)
+
+
+if __name__ == "__main__":
+    main()
+RXWIFI
+
+    write_file /usr/local/bin/radio-wifi 0755 <<'RADIOWIFI'
+#!/usr/bin/env python3
+"""Managed by rx/setup.sh: 'radio wifi', the uConsole's own Wi-Fi.
+
+With no saved network in range, the uConsole makes its own, so a phone can
+still reach rxd at http://10.0.0.1:8073. The name and password come up on its
+screen. It shares no internet.
+
+  radio wifi           show the name, password and QR code again (q closes it)
+  radio wifi status    what the Wi-Fi is doing, and how many are connected
+  radio wifi on        use its own network now, even with a saved one in range
+  radio wifi off       never use its own network
+  radio wifi auto      back to normal: only with no saved network in range
+  radio wifi set       change the name or password
+  radio wifi help      this
+
+on and off last until you change them or reboot. In auto, it goes back to a
+saved network only when nobody has been connected for five minutes.
+"""
+import fcntl
+import json
+import os
+import re
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+HELPER = "/usr/local/sbin/rx-wifi"
+STATUS = "/run/rx/wifi/status.json"
+PORT = 8073
+CLASS = "rx-wifi"
+SELF = "/usr/local/bin/radio-wifi"
+
+
+def say(msg, kind=None):
+    print("radio: " + msg, file=sys.stderr)
+    # From dmenu or a launcher there is no terminal; surface what matters.
+    if kind and os.environ.get("DISPLAY") and not sys.stderr.isatty() and shutil.which("i3-nagbar"):
+        subprocess.Popen(["i3-nagbar", "-t", kind, "-m", "radio: " + msg],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def die(msg):
+    say(msg, "error")
+    sys.exit(1)
+
+
+def status():
+    try:
+        with open(STATUS, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def helper(*args, text=None):
+    p = subprocess.run(["sudo", "-n", HELPER, *args], input=text, capture_output=True, text=True)
+    if p.returncode:
+        die(p.stderr.strip() or "%s failed; re-run setup.sh --only wifi" % HELPER)
+    return p.stdout
+
+
+def credentials():
+    c = json.loads(helper("credentials"))
+    if not c["name"] or not c["password"]:
+        die("no Wi-Fi name and password yet; run: sudo rx-wifi init")
+    return c["name"], c["password"]
+
+
+def runtime(name):
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), name)
+
+
+# ------------------------------------------------------------------ the QR code
+
+def wifi_uri(name, password):
+    """What phone cameras read as 'join this network'."""
+    def esc(s):
+        return re.sub(r'([\\;,:"])', r"\\\1", s)
+    ssid = esc(name)
+    if re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", name):
+        ssid = '"%s"' % ssid   # else it reads as hexadecimal bytes
+    return "WIFI:T:WPA;S:%s;P:%s;;" % (ssid, esc(password))
+
+
+def qr(text):
+    """Rows of booleans, True for dark, with the quiet zone; [] without qrencode."""
+    try:
+        # On stdin: the process list shows arguments to everybody.
+        p = subprocess.run(["qrencode", "-t", "ASCII", "-m", "4", "-l", "M"], input=text,
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = [line for line in p.stdout.split("\n") if line]
+    return [[line[i] == "#" for i in range(0, len(line), 2)] for line in rows] if p.returncode == 0 else []
+
+
+# ------------------------------------------------------------------- the screen
+
+# A 5x7 font, five columns a letter, the lowest bit at the top (the eighth row
+# is for descenders). Space to '~'. The terminal's own font has one size, so
+# the screen draws its letters from these, in blocks.
+FONT = bytes.fromhex(
+    "0000000000" "00005f0000" "0007000700" "147f147f14" "242a7f2a12" "2313086462" "3649562050" "0008070300"
+    "001c224100" "0041221c00" "2a1c7f1c2a" "08083e0808" "0080703000" "0808080808" "0000606000" "2010080402"
+    "3e5149453e" "00427f4000" "7249494946" "2141494d33" "1814127f10" "2745454539" "3c4a494931" "4121110907"
+    "3649494936" "464949291e" "0000240000" "0040340000" "0008142241" "1414141414" "0041221408" "0201590906"
+    "3e415d594e" "7c1211127c" "7f49494936" "3e41414122" "7f4141413e" "7f49494941" "7f09090901" "3e41415173"
+    "7f0808087f" "00417f4100" "2040413f01" "7f08142241" "7f40404040" "7f021c027f" "7f0408107f" "3e4141413e"
+    "7f09090906" "3e4151215e" "7f09192946" "2649494932" "03017f0103" "3f4040403f" "1f2040201f" "3f4038403f"
+    "6314081463" "0304780403" "6159494d43" "007f414141" "0204081020" "004141417f" "0402010204" "4040404040"
+    "0003070800" "2054545478" "7f28444438" "3844444428" "384444287f" "3854545418" "00087e0902" "18a4a49c78"
+    "7f08040478" "00447d4000" "2040403d00" "7f10284400" "00417f4000" "7c04780478" "7c08040478" "3844444438"
+    "fc18242418" "18242418fc" "7c08040408" "4854545424" "04043f4424" "3c4040207c" "1c2040201c" "3c4030403c"
+    "4428102844" "4c9090907c" "4464544c44" "0008364100" "0000770000" "0041360800" "0201020402")
+
+INK, DIM, PAPER, QR_DARK, QR_LIGHT = range(5)
+COLORS = {INK: "242;240;234", DIM: "185;192;199", PAPER: "16;20;24", QR_DARK: "0;0;0", QR_LIGHT: "255;255;255"}
+
+
+def glyph(ch):
+    """Its columns, without the blank ones at its sides."""
+    if ch == " ":
+        return b"\0\0\0"
+    i = (ord(ch) - 32) * 5 if " " < ch <= "~" else (ord("?") - 32) * 5
+    return FONT[i:i + 5].strip(b"\0")
+
+
+def width(text, scale):
+    return scale * (sum(len(glyph(c)) + 1 for c in text) - 1)
+
+
+def wrap(text, room, scale):
+    lines, cur = [], ""
+    for c in text:
+        if cur and width(cur + c, scale) > room:
+            lines.append(cur)
+            cur = ""
+        cur += c
+    return lines + [cur]
+
+
+def big(text, room, scale=3):
+    """(scale, lines): on one line as large as fits, or wrapped at the smallest."""
+    while scale > 1 and width(text, scale) > room:
+        scale -= 1
+    return scale, wrap(text, room, scale)
+
+
+class Canvas:
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.px = [[PAPER] * w for _ in range(h)]
+
+    def box(self, x, y, w, h, color):
+        for row in self.px[max(y, 0):y + h]:
+            for i in range(max(x, 0), min(x + w, self.w)):
+                row[i] = color
+
+    def text(self, x, y, text, scale, color):
+        for ch in text:
+            for col in glyph(ch):
+                for bit in range(8):
+                    if col >> bit & 1:
+                        self.box(x, y + bit * scale, scale, scale, color)
+                x += scale
+            x += scale
+
+    def ansi(self):
+        """Two pixels to a character: the upper half block."""
+        out = []
+        for r in range(0, self.h - 1, 2):
+            line, last = ["\x1b[%d;1H" % (r // 2 + 1)], None
+            for pair in zip(self.px[r], self.px[r + 1]):
+                if pair != last:
+                    line.append("\x1b[38;2;%s;48;2;%sm" % (COLORS[pair[0]], COLORS[pair[1]]))
+                    last = pair
+                line.append("▀" if pair[0] != pair[1] else " ")
+            out.append("".join(line))
+        return "".join(out) + "\x1b[0m"
+
+
+def connected(st):
+    """The bottom line of the screen."""
+    if st.get("state") == "looking":
+        return "Checking for a saved network. One moment."
+    if st.get("state") != "ap":
+        return "This network is off right now."
+    n = st.get("clients", 0)
+    return "Nobody connected yet." if not n else "%d device%s connected." % (n, "" if n == 1 else "s")
+
+
+def draw(w, h, name, password, code, foot):
+    """The screen as a Canvas, or None when it doesn't fit."""
+    edge, gap = 5, 4
+    q = len(code)
+    size = max(1, min(w * 34 // 100 // q, (h * 60 // 100) // q)) if q else 0
+    q *= size
+    room = w - 2 * edge - (q + gap if q else 0)
+    if room < 100:
+        return None
+    rows = []       # (text, scale, color, space above)
+    for label, value in (("Wi-Fi network", name), ("Password", password)):
+        rows.append((label, 1, DIM, 3))
+        scale, lines = big(value, room, 2)
+        rows += [(line, scale, INK, 1) for line in lines]
+    beside = len(rows)
+    rows.append(("Then open", 1, DIM, 3))
+    scale, lines = big("http://10.0.0.1:%d" % PORT, w - 2 * edge, 2)
+    rows += [(line, scale, INK, 1) for line in lines]
+    rows += [(line, 1, DIM, 3) for line in wrap(foot + " Press q to close.", w - 2 * edge, 1)]
+
+    # Space is shared out between the rows, in proportion to the last column.
+    def place(unit):
+        y, at = edge, []
+        for i, (_, scale, _, above) in enumerate(rows):
+            if i:
+                y += above * unit // 2 + 1
+            if i == beside and q:
+                y = max(y, edge + q + 3)
+            at.append(y)
+            y += 8 * scale
+        return at, y
+    fits = [u for u in range(0, 9) if place(u)[1] <= h - edge + 1]
+    if not fits:
+        return None
+    at, _ = place(fits[-1])
+    c = Canvas(w, h)
+    for (text, scale, color, _), y in zip(rows, at):
+        c.text(edge, y, text, scale, color)
+    for j, line in enumerate(code):
+        for i, dark in enumerate(line):
+            c.box(w - edge - q + i * size, edge + j * size, size, size, QR_DARK if dark else QR_LIGHT)
+    if q:
+        hint = "Scan to join"
+        c.text(w - edge - (q + width(hint, 1)) // 2, edge + q + 3, hint, 1, DIM)
+    return c
+
+
+def plain(name, password, code, foot):
+    """For SSH, or a terminal too small to draw in."""
+    out = ["", "  Wi-Fi network  " + name, "  Password       " + password,
+           "  Then open      http://10.0.0.1:%d" % PORT, "  " + foot, ""]
+    if code:
+        c = Canvas(len(code[0]), len(code) + len(code) % 2)
+        c.box(0, 0, c.w, c.h, QR_LIGHT)
+        for j, line in enumerate(code):
+            for i, dark in enumerate(line):
+                c.box(i, j, 1, 1, QR_DARK if dark else QR_LIGHT)
+        out += ["  " + re.sub(r"\x1b\[\d+;1H", "", line) + "\x1b[0m"
+                for line in re.split(r"(?=\x1b\[\d+;1H)", c.ansi())[1:]] + [""]
+    return "\n".join(out)
+
+
+def screen():
+    """In the terminal window: draw until q, or until the network is gone."""
+    lock = open(runtime("rx-wifi-screen.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    fd = sys.stdin.fileno()
+    before = termios.tcgetattr(fd)
+    shown, session, code, gone = None, None, [], 0
+    try:
+        tty.setcbreak(fd)
+        sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        while True:
+            st = status()
+            if st.get("session") != session or not shown:
+                session = st.get("session")
+                name, password = credentials()
+                code = qr(wifi_uri(name, password))
+            gone = 0 if st.get("state") in ("ap", "looking") else gone + 1
+            if gone > 3:
+                return
+            size = os.get_terminal_size(fd)
+            want = (size, name, password, connected(st))
+            if want != shown:
+                c = draw(size.columns, size.lines * 2, name, password, code, connected(st))
+                sys.stdout.write("\x1b[0m\x1b[2J" + (c.ansi() if c else "\x1b[H" + plain(
+                    name, password, code if size.columns > 40 and size.lines > 26 else [],
+                    connected(st) + " Press q to close.").replace("\n", "\r\n")))
+                sys.stdout.flush()
+                shown = want
+            if select.select([fd], [], [], 1)[0]:
+                key = os.read(fd, 64)
+                if not key or b"q" in key.lower() or key == b"\x1b":
+                    return
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, before)
+        sys.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+
+
+def open_window():
+    """Full screen on the desktop. A window already open is brought forward."""
+    with open(runtime("rx-wifi-screen.lock"), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            subprocess.run(["i3-msg", "-q", '[class="^%s$"] focus' % CLASS],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+    # DejaVu and a fixed scale give a cell twice as high as it is wide, 5 by 10
+    # or so: some 256 by 144 blocks on this panel, whatever alacritty.toml says.
+    subprocess.Popen(["alacritty", "--class", "%s,%s" % (CLASS, CLASS), "--title", "uConsole Wi-Fi",
+                      "-o", "font.size=6.25", "-o", 'font.normal.family="DejaVu Sans Mono"',
+                      "-o", 'font.normal.style="Book"',
+                      "-o", "window.padding.x=0", "-o", "window.padding.y=0",
+                      "-e", SELF, "--screen"],
+                     env=dict(os.environ, WINIT_X11_SCALE_FACTOR="1"), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def i3_alive():
+    path = os.environ.get("I3SOCK")
+    if not path:
+        return True
+    with socket.socket(socket.AF_UNIX) as s:
+        try:
+            s.connect(path)
+            return True
+        except OSError:
+            return False
+
+
+def watch():
+    """Started by i3 at login: open the screen once each time the network comes
+    up, and not again until it has been away."""
+    lock = open(runtime("rx-wifi-watch.lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)      # waits for an older one to notice its i3 is gone
+    seen, misses = runtime("rx-wifi-shown"), 0
+    while misses < 3:
+        st = status()
+        if st.get("state") == "ap":
+            try:
+                with open(seen, encoding="utf-8") as fh:
+                    last = fh.read().strip()
+            except OSError:
+                last = ""
+            if str(st.get("session")) != last:
+                with open(seen, "w", encoding="utf-8") as fh:
+                    fh.write("%s\n" % st.get("session"))
+                open_window()
+        time.sleep(2)
+        misses = 0 if i3_alive() else misses + 1
+
+
+# ----------------------------------------------------------------- the commands
+
+STATES = {
+    "ap": "its own network is up",
+    "online": "on a saved network",
+    "looking": "looking for a saved network",
+    "off": "not connected, and its own network is off",
+    "blocked": "turned off",
+    "waiting": "not ready",
+    "failed": "its own network would not start",
+    "unsupported": "no fallback network here",
+}
+MODES = {"auto": "automatic", "on": "on by hand, until changed or rebooted",
+         "off": "off by hand, until changed or rebooted"}
+
+
+def show_status():
+    st = status()
+    if not st:
+        die("nothing to report; see: systemctl status rx-wifi")
+    state = STATES.get(st["state"], st["state"])
+    if st["state"] == "online" and st.get("network"):
+        state += " (%s)" % st["network"]
+    elif st.get("reason") and st["state"] in ("ap", "blocked", "waiting", "failed", "unsupported"):
+        state += ": " + st["reason"]
+    print("wifi       " + state)
+    print("fallback   " + MODES.get(st["mode"], st["mode"]))
+    if st["state"] == "ap":
+        print("connected  %d" % st["clients"])
+        print("open       http://%s:%d" % (st["address"], PORT))
+    print("country    " + (st.get("country") or "not set; sudo raspi-config, Localisation Options, WLAN Country"))
+
+
+def show(focus):
+    st = status()
+    if not st:
+        die("the Wi-Fi service isn't running; see: systemctl status rx-wifi")
+    if st["state"] not in ("ap", "looking"):
+        say("the uConsole's own network is off: %s. 'radio wifi on' starts it." % (
+            STATES.get(st["state"], st["state"])), "warning")
+        return
+    if focus and os.environ.get("DISPLAY") and shutil.which("alacritty"):
+        open_window()
+        return
+    name, password = credentials()
+    print(plain(name, password, qr(wifi_uri(name, password)), connected(st)))
+
+
+def choose(mode, focus):
+    before = status()
+    if mode == "on" and before.get("state") == "online":
+        print("Leaving the saved network; anything connected through it, SSH included, will drop.", flush=True)
+    helper(mode)
+    for _ in range(50):
+        st = status()
+        if st.get("mode") == mode and (mode != "on" or st.get("state") in ("ap", "failed", "blocked", "unsupported")):
+            break
+        time.sleep(1)
+    else:
+        die("the Wi-Fi service did not answer; see: systemctl status rx-wifi")
+    show_status()
+    # The desktop opens the screen by itself when the network comes up.
+    if mode == "on" and before.get("state") == "ap":
+        show(focus)
+
+
+def change():
+    if not sys.stdin.isatty():
+        die("radio wifi set asks questions, so it needs a terminal")
+    name, _ = credentials()
+    new = input("Network name [%s]: " % name).strip() or name
+    print("Password: at least 8 characters. Enter keeps it; 'new' makes three new words.")
+    password = input("Password: ").strip()
+    if password == "new":
+        password = None
+    elif not password:
+        password = credentials()[1]
+    helper("set", text=json.dumps({"name": new, "password": password}))
+    if status().get("state") == "ap":
+        print("Saved. The network restarts now, so connected phones have to join again.")
+    else:
+        print("Saved, for the next time the network comes up.")
+
+
+def main():
+    args, focus = sys.argv[1:], True
+    if args[:1] == ["--no-focus"]:
+        args, focus = args[1:], False
+    if args[:1] == ["--complete"]:
+        if len(args) < 2:
+            print("\n".join(("status", "on", "off", "auto", "set", "help")))
+        return
+    cmd = args[0] if args else ""
+    if len(args) > 1:
+        die("radio wifi takes one command (see: radio wifi help)")
+    if cmd == "":
+        show(focus)
+    elif cmd == "status":
+        show_status()
+    elif cmd in ("on", "off", "auto"):
+        choose(cmd, focus)
+    elif cmd == "set":
+        change()
+    elif cmd == "--screen":
+        screen()
+    elif cmd == "--watch":
+        watch()
+    elif cmd in ("help", "-h", "--help"):
+        print(__doc__.split("\n\n", 1)[1].strip())
+    else:
+        die("unknown Wi-Fi command '%s' (see: radio wifi help)" % cmd)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)
+RADIOWIFI
+
+    # Addresses for phones, and nothing else. No router or DNS server is
+    # offered, because there is no internet here to offer: a phone told of a
+    # router would send everything this way and lose its mobile data.
+    write_file /etc/rx/wifi-dnsmasq.conf 0644 <<'WIFIDHCP'
+# Managed by rx/setup.sh — DHCP for the fallback Wi-Fi (rx-wifi-dhcp@.service).
+# port=0: no DNS.
+port=0
+bind-dynamic
+except-interface=lo
+dhcp-authoritative
+dhcp-range=10.0.0.10,10.0.0.200,255.255.255.0,12h
+# Empty: no router (3), no DNS server (6).
+dhcp-option=3
+dhcp-option=6
+dhcp-leasefile=/var/lib/misc/rx-wifi.leases
+WIFIDHCP
+    write_file /etc/systemd/system/rx-wifi-dhcp@.service 0644 <<'WIFIDHCPUNIT'
+[Unit]
+Description=Addresses for the fallback Wi-Fi on %i
+# Started and stopped by rx-wifi, with the access point.
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/rx/wifi-dnsmasq.conf --interface=%i
+Restart=on-failure
+RestartSec=2
+WIFIDHCPUNIT
+    write_file /etc/systemd/system/rx-wifi.service 0644 <<'WIFIUNIT'
+[Unit]
+Description=Fallback Wi-Fi: an access point when no saved network is in range
+After=NetworkManager.service rx-firewall.service
+
+[Service]
+ExecStart=/usr/local/sbin/rx-wifi run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+WIFIUNIT
+
+    # The desktop user shows the password on the screen and switches modes
+    # through this one helper, which checks its own arguments. Validated
+    # before installing: a malformed drop-in makes sudo refuse to run at all.
+    # The password goes through no write_file and no log line: --dry-run
+    # prints what write_file writes.
+    if $DRY_RUN; then
+      log "[dry-run] rx-wifi init: make a name and password in /etc/rx/wifi.conf (root only) if there are none"
+      log "[dry-run] let $DESKTOP_USER run rx-wifi through sudo"
+    else
+      rx-wifi init || warn "the fallback Wi-Fi has no usable name and password (above)"
+      local wifi_sudo; wifi_sudo=$(mktemp)
+      printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/rx-wifi\n' "$DESKTOP_USER" > "$wifi_sudo"
+      if visudo -cqf "$wifi_sudo" 2>/dev/null; then
+        install -m 0440 -o root -g root "$wifi_sudo" /etc/sudoers.d/50-rx-wifi
+        log "sudo rule installed: $DESKTOP_USER may run rx-wifi"
+      else
+        warn "sudoers snippet failed validation; not installed"
+      fi
+      rm -f "$wifi_sudo"
+    fi
+
+    run systemctl daemon-reload
+    # A restart leaves an access point that is up, and its phones, alone.
+    run systemctl enable rx-wifi.service
+    run systemctl restart rx-wifi.service || warn "rx-wifi would not start — see: journalctl -u rx-wifi"
+
+    # Rex's image runs NetworkManager. Installing it here, on an image that
+    # uses something else, could take the network down mid-run, so only say so.
+    if ! command -v nmcli >/dev/null 2>&1 || ! systemctl is-active --quiet NetworkManager; then
+      warn "NetworkManager is not running, so there is no fallback Wi-Fi"
+      note "Fallback Wi-Fi needs NetworkManager, which is not running here. Everything else works without it. To use it, move Wi-Fi to NetworkManager (sudo raspi-config, Advanced Options, Network Config), then reboot."
+    fi
+    if ! $DRY_RUN && ! grep -qs 'set ap_ifs' /etc/rx/firewall.nft; then
+      warn "the firewall rules don't admit DHCP for the fallback Wi-Fi yet — run --only firewall"
+    fi
+    # Which radio rules apply is the owner's to say, as with LORA_REGION; the
+    # access point stays on channel 6, which is allowed everywhere.
+    local wifi_country; wifi_country=$(iw reg get 2>/dev/null | awk '/^country/ && !n++ {sub(":","",$2); print $2}') || wifi_country=""
+    case $wifi_country in
+      ''|00|99)
+        note "The Wi-Fi country is not set (or not reported), and Wi-Fi can stay switched off until it is: sudo raspi-config, Localisation Options, WLAN Country. This script does not guess it." ;;
+      *) log "Wi-Fi country: $wifi_country" ;;
+    esac
+
+    log "fallback Wi-Fi installed (radio wifi)"
+    note "Fallback Wi-Fi: with no saved network in range for about 30 seconds, the uConsole makes its own and shows the name and password on its screen. rxd is then at http://10.0.0.1:8073. 'radio wifi' shows the screen again, 'radio wifi on' tries it now, 'radio wifi set' changes the name or password. The screen opens by itself only after the next login to i3 (reboot)."
   fi
 
   # ------------------------------------------------------------------ claude
