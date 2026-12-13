@@ -45,6 +45,11 @@ One quirk the rules work around: `meshtastic-ui` sets **no `WM_CLASS` at
 all**, so `assign` has nothing to match and a `for_window [title="^Meshtastic"]`
 rule moves it instead.
 
+i3 also starts `radio-wifi --watch`, which opens the [fallback
+Wi-Fi](wifi.md)'s name and password full screen, on whichever workspace is in
+front, once each time that network comes up. `q` closes it, and it stays
+closed until the network has gone and come back.
+
 `radio resume` runs from `exec`, which runs only at i3 startup —
 `i3-msg restart` will not rerun it, by design, since `exec_always` would spawn duplicates on every
 reload.

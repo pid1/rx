@@ -17,6 +17,7 @@ the status bar's Wi-Fi name.
   <a href="docs/radio.md">Radio</a> •
   <a href="docs/hardware.md">Hardware</a> •
   <a href="docs/desktop.md">Desktop</a> •
+  <a href="docs/wifi.md">Wi-Fi</a> •
   <a href="docs/maintenance.md">Maintenance</a>
 </p>
 
@@ -58,6 +59,8 @@ script that provisions a blank card re-applies the configuration on every
   the North Texas community's settings, with node lists, messaging, a
   dashboard and offline map tiles.
 - **Powers the AIO's subsystems** on GPIO-switched rails, at boot and on demand.
+- **Makes its own Wi-Fi** when no saved network is in range, and shows a phone
+  how to join on its screen ([docs/wifi.md](docs/wifi.md)).
 - **Sets up the desktop**: i3 with Alt as the modifier, autologin, Atkinson
   Hyperlegible fonts, and screen blanking off at every layer.
 - **Keeps itself current** with one `maint` command, holding the kernel so an
@@ -173,6 +176,24 @@ starts at boot; every `radio mesh` command but `info` starts the active one.
 Defaults from [NTX Mesh](https://ntxmesh.com/join/); details in
 [docs/hardware.md](docs/hardware.md#lora-mesh).
 
+### `radio wifi`: its own network
+
+With no saved Wi-Fi in range for about 30 seconds, the uConsole becomes an
+access point and fills its screen with the network name, the password and a QR
+code. Join from a phone and open `http://10.0.0.1:8073`. The phone may warn
+that there is no internet; stay connected.
+
+| Command | What it does |
+|---|---|
+| `radio wifi` | Show the name, password and QR code again; `q` closes |
+| `radio wifi status` | What the Wi-Fi is doing, and how many are connected |
+| `radio wifi on` / `off` | Use its own network now / never, until changed or rebooted |
+| `radio wifi auto` | Back to normal |
+| `radio wifi set` | Change the name or password |
+
+It goes back to a saved network only when nobody is connected. Details:
+[docs/wifi.md](docs/wifi.md).
+
 ### Everything else
 
 | Command | What it does |
@@ -257,9 +278,10 @@ which ones survive: [docs/desktop.md](docs/desktop.md#why-window-management-sits
 - **Idempotent, so it is the maintenance tool too.** Re-running is the intended
   use; a run that changes nothing writes nothing, and `maint` is just that run.
 - **Closed by default.** Nothing reaches the device unsolicited but SSH, keys
-  only, and rxd's tuning port from the LAN and tailnet. Services that listen
+  only, and rxd's tuning port from the LAN and tailnet, plus DHCP while the
+  uConsole is its own Wi-Fi. Services that listen
   widely, like `meshtasticd`, stay local.
-- **Quiet until asked.** Nothing transmits or uploads on its own: JS8
+- **Quiet until asked.** Apart from Wi-Fi, nothing transmits or uploads on its own: JS8
   auto-reply and spotting are off, no mesh runs at boot, and neither mesh
   ever sends a position.
 - **Works off-grid.** Time from GPS and the RTC, map tiles on the card, and no
@@ -279,6 +301,7 @@ which ones survive: [docs/desktop.md](docs/desktop.md#why-window-management-sits
 | [Radio](docs/radio.md) | `radio` profiles and rxd, JS8 over the SDR, when rxd is silent, CHIRP |
 | [Hardware](docs/hardware.md) | AIO v2 power rails, time (GPS, RTC, chrony), the LoRa mesh (Meshtastic, MeshCore) and map tiles, Bluetooth |
 | [Desktop](docs/desktop.md) | Why `Alt+Shift`, what starts on which workspace, display and power, fonts |
+| [Wi-Fi](docs/wifi.md) | The uConsole's own network: joining from a phone, when it switches, its password |
 | [Maintenance](docs/maintenance.md) | `maint` and held kernels, SSH, the firewall, troubleshooting |
 
 ## License
