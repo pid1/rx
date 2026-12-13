@@ -2374,8 +2374,8 @@ BLACKLIST
     # RX_RXD_TARBALL=/path/rxd-X.Y.Z.tar.gz installs that file instead of
     # downloading, for trying a build before it is published; it must still
     # match RXD_SHA256.
-    local RXD_VERSION=0.6.6
-    local RXD_SHA256=de2a3df979c21f8d0ff0532e7875400913bd77bdcd7fc3b150a598f6af162864
+    local RXD_VERSION=0.7.0
+    local RXD_SHA256=b66fdf4c28c743426586f0028269ef9692d5dfa045bb90aebbbbdfcd7c72bafa
     local rxd_tar="rxd-${RXD_VERSION}.tar.gz"
     local rxd_url="https://github.com/pid1/rxd/releases/download/v${RXD_VERSION}/${rxd_tar}"
     local rxd_cache="/var/cache/rx/${rxd_tar}"

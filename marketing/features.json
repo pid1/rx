@@ -20,7 +20,7 @@
       "An upconverter such as the Ham It Up, for HF"
     ]
   },
-  "updated": "2026-12-03",
+  "updated": "2026-12-13",
   "facts": [
     {
       "icon": "scale",
@@ -85,6 +85,15 @@
       "title": "JS8 and WSPR decoded",
       "line": "rxd, installed at a pinned release, decodes both and maps the stations it hears offline.",
       "icon": "message-square-text",
+      "section": "radio",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "find",
+      "title": "Find a transmitter on foot",
+      "line": "Put the uConsole in your pack and watch your phone. rxd uses the SDR and GPS to narrow down where a fixed transmitter is. Tested in simulation so far.",
+      "icon": "radar",
       "section": "radio",
       "size": "feature",
       "status": "shipped"

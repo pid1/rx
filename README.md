@@ -53,6 +53,9 @@ script that provisions a blank card re-applies the configuration on every
   both itself and shows them in its browser UI, with an offline map of the
   stations heard, and in rxd-tui. Receive only; the one upload is WSPR spots
   to WSPRnet, which a profile can turn off.
+- **Finds a fixed transmitter**: start a search in rxd's Find view, put the
+  uConsole in a pack, and walk or drive. It maps where the signal probably
+  comes from, using the SDR and the GPS. Tested in simulation so far.
 - **Keeps time without a network**, from GPS PPS, the AIO's RTC and chrony.
 - **Runs a LoRa mesh node** on the AIO's SX1262, Meshtastic or MeshCore, on
   the North Texas community's settings, with node lists, messaging, a
