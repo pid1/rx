@@ -26,7 +26,9 @@ The `sdr` section of setup.sh:
   [docs/station.md](https://github.com/pid1/rxd/blob/main/docs/station.md)),
   rewritten on every run from setup.sh's config: the callsign and default grid,
   the Nooelec NESDR SMArt v5 by its serial (57818712, so rxd gets the right
-  dongle however USB enumerated it), the Ham It Up (125 MHz, below 30 MHz,
+  dongle however USB enumerated it), the AIO v2's built-in RTL-SDR (25120901)
+  for when the Nooelec isn't plugged in (24 MHz and up only: it has no
+  upconverter), the Ham It Up (125 MHz, below 30 MHz,
   with its physical switch), the built-in speaker, and the local profiles
   below.
 - **`/etc/rxd/rxd.env`**, written once and then left alone:

@@ -48,10 +48,12 @@ main() {
   local NODE_SHORT=PID1
   # This station, for rxd (/etc/rxd/station.json): the callsign and grid WSPR
   # spots are reported as, and the RTL-SDR's serial (a Nooelec NESDR SMArt v5,
-  # behind the Ham It Up).
+  # behind the Ham It Up). When it isn't plugged in, rxd uses the AIO v2's
+  # built-in RTL-SDR (SDR_FALLBACK_SERIAL), which has no upconverter.
   local STATION_CALL=KA1PID
   local STATION_GRID=EM13lc
   local SDR_SERIAL=57818712
+  local SDR_FALLBACK_SERIAL=25120901
   # Offline map style for meshtastic-ui; bundles live in meshtastic/device-ui.
   # Alternatives: positron, atlas, dark-matter-brown.
   local MAP_STYLE=osm
@@ -2432,7 +2434,7 @@ BLACKLIST
 {
   "call": "${STATION_CALL}",
   "grid": "${STATION_GRID}",
-  "sdr": {"serial": "${SDR_SERIAL}"},
+  "sdr": {"serial": "${SDR_SERIAL}", "fallback_serial": "${SDR_FALLBACK_SERIAL}"},
   "upconverter": {"name": "Ham It Up", "hz": 125000000, "below_hz": 30000000, "switch": true},
   "sink": "Built-in Audio",
   "gps": {"enabled": true, "gpsd": "127.0.0.1:2947"},
@@ -2450,7 +2452,7 @@ BLACKLIST
   }
 }
 STATION
-    log "wrote /etc/rxd/station.json (${STATION_CALL} at ${STATION_GRID}, the Nooelec behind the Ham It Up)"
+    log "wrote /etc/rxd/station.json (${STATION_CALL} at ${STATION_GRID}, the Nooelec behind the Ham It Up, else the AIO's own SDR)"
 
     # Where rxd listens. Written once and then left alone, so turning the LAN
     # off survives 'maint'.
