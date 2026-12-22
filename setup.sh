@@ -48,10 +48,12 @@ main() {
   local NODE_SHORT=PID1
   # This station, for rxd (/etc/rxd/station.json): the callsign and grid WSPR
   # spots are reported as, and the RTL-SDR's serial (a Nooelec NESDR SMArt v5,
-  # behind the Ham It Up).
+  # behind the Ham It Up). When it isn't plugged in, rxd uses the AIO v2's
+  # built-in RTL-SDR (SDR_FALLBACK_SERIAL), which has no upconverter.
   local STATION_CALL=KA1PID
   local STATION_GRID=EM13lc
   local SDR_SERIAL=57818712
+  local SDR_FALLBACK_SERIAL=25120901
   # Offline map style for meshtastic-ui; bundles live in meshtastic/device-ui.
   # Alternatives: positron, atlas, dark-matter-brown.
   local MAP_STYLE=osm
@@ -2374,8 +2376,8 @@ BLACKLIST
     # RX_RXD_TARBALL=/path/rxd-X.Y.Z.tar.gz installs that file instead of
     # downloading, for trying a build before it is published; it must still
     # match RXD_SHA256.
-    local RXD_VERSION=0.7.0
-    local RXD_SHA256=b66fdf4c28c743426586f0028269ef9692d5dfa045bb90aebbbbdfcd7c72bafa
+    local RXD_VERSION=0.7.1
+    local RXD_SHA256=789778ebe8f3d3bfe10a6520629f6feb083601bb3b5e11efbf7349da32e833d7
     local rxd_tar="rxd-${RXD_VERSION}.tar.gz"
     local rxd_url="https://github.com/pid1/rxd/releases/download/v${RXD_VERSION}/${rxd_tar}"
     local rxd_cache="/var/cache/rx/${rxd_tar}"
@@ -2432,7 +2434,7 @@ BLACKLIST
 {
   "call": "${STATION_CALL}",
   "grid": "${STATION_GRID}",
-  "sdr": {"serial": "${SDR_SERIAL}"},
+  "sdr": {"serial": "${SDR_SERIAL}", "fallback_serial": "${SDR_FALLBACK_SERIAL}"},
   "upconverter": {"name": "Ham It Up", "hz": 125000000, "below_hz": 30000000, "switch": true},
   "sink": "Built-in Audio",
   "gps": {"enabled": true, "gpsd": "127.0.0.1:2947"},
@@ -2450,7 +2452,7 @@ BLACKLIST
   }
 }
 STATION
-    log "wrote /etc/rxd/station.json (${STATION_CALL} at ${STATION_GRID}, the Nooelec behind the Ham It Up)"
+    log "wrote /etc/rxd/station.json (${STATION_CALL} at ${STATION_GRID}, the Nooelec behind the Ham It Up, else the AIO's own SDR)"
 
     # Where rxd listens. Written once and then left alone, so turning the LAN
     # off survives 'maint'.
