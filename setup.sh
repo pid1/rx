@@ -2354,7 +2354,8 @@ Wants=avahi-daemon.service
 
 [Service]
 ExecStart=/usr/bin/avahi-publish -a -R cp.local 10.0.0.1
-DynamicUser=yes
+# Not DynamicUser: D-Bus turns those away.
+User=avahi
 Restart=always
 RestartSec=5
 WIFINAMEUNIT

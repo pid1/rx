@@ -508,6 +508,7 @@ class Screen(unittest.TestCase):
             self.assertIn("http://cp.local", said)
             self.assertNotIn(":8073", said)
         self.assertIn("avahi-publish -a -R cp.local 10.0.0.1\n", embedded("WIFINAMEUNIT"))
+        self.assertIn("\nUser=avahi\n", embedded("WIFINAMEUNIT"))
         self.assertIn("Wants=rx-wifi-name@%i.service\n", embedded("WIFIDHCPUNIT"))
         rules = embedded("NFT")
         # nothing new is open except on the access point
