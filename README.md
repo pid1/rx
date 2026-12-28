@@ -180,7 +180,7 @@ Defaults from [NTX Mesh](https://ntxmesh.com/join/); details in
 
 With no saved Wi-Fi in range for about 30 seconds, the uConsole becomes an
 access point and fills its screen with the network name, the password and a QR
-code. Join from a phone and open `http://10.0.0.1:8073`. The phone may warn
+code. Join from a phone and open `http://cp.local`. The phone may warn
 that there is no internet; stay connected.
 
 | Command | What it does |

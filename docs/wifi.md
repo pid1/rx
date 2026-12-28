@@ -9,7 +9,7 @@ of setup.sh installs it. Saved networks work as they always did.
 When the network comes up, the uConsole's screen fills with its name, its
 password, the address to open, and a QR code. Scan the code with the phone's
 camera, or type the password: three short words, lowercase, run together.
-Then open **<http://10.0.0.1:8073>**. `q` closes the screen, and `radio wifi`
+Then open **<http://cp.local>**. `q` closes the screen, and `radio wifi`
 brings it back.
 
 What to expect:
@@ -20,7 +20,9 @@ What to expect:
 - **If the page doesn't open, turn mobile data off.** Some phones send
   everything over mobile data when the Wi-Fi has no internet, the uConsole's
   address included.
-- Type the `http://`. A browser that tries `https://` gets no answer.
+- **If `cp.local` isn't found, open <http://10.0.0.1>.** Older Android phones
+  can't look up `.local` names. Neither address needs `:8073`.
+- If the browser searches the web instead, type the `http://` too.
 - The phone remembers the network, so next time it can join by itself.
 
 ## When it switches
@@ -70,8 +72,9 @@ login, so this password is what protects it. For more, set a longer one with
 ## What it lets in
 
 The firewall already admits SSH from anywhere and rxd's port 8073 from
-private addresses, which 10.0.0.0/24 is. The one addition is DHCP, so phones
-get an address, on the Wi-Fi interface and only while it is the access point.
+private addresses, which 10.0.0.0/24 is. Three things are added, on the Wi-Fi
+interface and only while it is the access point: DHCP, so phones get an
+address; mDNS, so they find `cp.local`; and port 80, which goes to rxd's 8073.
 No DNS is served, nothing is forwarded, and phones are told of no router.
 
 ## The country
@@ -87,6 +90,7 @@ with `sudo raspi-config`: Localisation Options, WLAN Country.
 radio wifi status
 journalctl -u rx-wifi                  # every switch, and why
 journalctl -u 'rx-wifi-dhcp@*'         # addresses handed to phones
+journalctl -u 'rx-wifi-name@*'         # cp.local
 ```
 
 It needs NetworkManager, which Rex's image uses. Without it, setup.sh says so

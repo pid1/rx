@@ -503,6 +503,18 @@ class Screen(unittest.TestCase):
                 mock.patch.object(radio, "status", dict):
             radio.watch()
 
+    def test_the_short_address(self):
+        for said in (radio.plain("uconsole", "maplerivertent", [], ""), embedded("RADIOWIFI")):
+            self.assertIn("http://cp.local", said)
+            self.assertNotIn(":8073", said)
+        self.assertIn("avahi-publish -a -R cp.local 10.0.0.1\n", embedded("WIFINAMEUNIT"))
+        self.assertIn("Wants=rx-wifi-name@%i.service\n", embedded("WIFIDHCPUNIT"))
+        rules = embedded("NFT")
+        # nothing new is open except on the access point
+        for rule in ("udp dport 5353 accept", "tcp dport 443 reject", "tcp dport 80 redirect to :8073"):
+            line = next(x for x in rules.splitlines() if rule in x)
+            self.assertTrue(line.strip().startswith("iifname @ap_ifs "), line)
+
     def test_help(self):
         out = subprocess.run([sys.executable, "-c", embedded("RADIOWIFI"), "help"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0)

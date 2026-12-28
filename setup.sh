@@ -695,6 +695,16 @@ table inet rx_firewall {
         # A phone joining the fallback Wi-Fi asking for an address. Phones on
         # it are 10.0.0.0/24, so @lan4 already admits them to rxd.
         iifname @ap_ifs meta nfproto ipv4 udp sport 68 udp dport 67 accept
+        # ... and asking who cp.local is (mDNS).
+        iifname @ap_ifs meta nfproto ipv4 udp dport 5353 accept
+        # A browser that tries https:// first hears no at once, not a timeout.
+        iifname @ap_ifs tcp dport 443 reject with tcp reset
+    }
+
+    # On the fallback Wi-Fi, http://cp.local needs no :8073.
+    chain prerouting {
+        type nat hook prerouting priority dstnat;
+        iifname @ap_ifs ip daddr 10.0.0.1 tcp dport 80 redirect to :8073
     }
 
     # Not a router.
@@ -1173,7 +1183,7 @@ AUTOLOGIN
   if want wifi; then
     section "Fallback Wi-Fi"
     # dnsmasq-base is the program without Debian's dnsmasq service.
-    apt_install python3 iw dnsmasq-base
+    apt_install python3 iw dnsmasq-base avahi-daemon avahi-utils
     apt_install_opt qrencode
 
     write_file /usr/local/share/rx/wifi-words 0644 <<'WIFIWORDS'
@@ -1833,7 +1843,7 @@ RXWIFI
 """Managed by rx/setup.sh: 'radio wifi', the uConsole's own Wi-Fi.
 
 With no saved network in range, the uConsole makes its own, so a phone can
-still reach rxd at http://10.0.0.1:8073. The name and password come up on its
+still reach rxd at http://cp.local. The name and password come up on its
 screen. It shares no internet.
 
   radio wifi           show the name, password and QR code again (q closes it)
@@ -1862,7 +1872,8 @@ import tty
 
 HELPER = "/usr/local/sbin/rx-wifi"
 STATUS = "/run/rx/wifi/status.json"
-PORT = 8073
+URL = "http://cp.local"
+PLAIN_URL = "http://10.0.0.1"    # for a phone that can't look up .local names
 CLASS = "rx-wifi"
 SELF = "/usr/local/bin/radio-wifi"
 
@@ -2040,8 +2051,8 @@ def draw(w, h, name, password, code, foot):
         scale, lines = big(value, room, 2)
         rows += [(line, scale, INK, 1) for line in lines]
     beside = len(rows)
-    rows.append(("Then open", 1, DIM, 3))
-    scale, lines = big("http://10.0.0.1:%d" % PORT, w - 2 * edge, 2)
+    rows.append(("Then open (or %s)" % PLAIN_URL, 1, DIM, 3))
+    scale, lines = big(URL, w - 2 * edge, 2)
     rows += [(line, scale, INK, 1) for line in lines]
     rows += [(line, 1, DIM, 3) for line in wrap(foot + " Press q to close.", w - 2 * edge, 1)]
 
@@ -2075,7 +2086,7 @@ def draw(w, h, name, password, code, foot):
 def plain(name, password, code, foot):
     """For SSH, or a terminal too small to draw in."""
     out = ["", "  Wi-Fi network  " + name, "  Password       " + password,
-           "  Then open      http://10.0.0.1:%d" % PORT, "  " + foot, ""]
+           "  Then open      %s (or %s)" % (URL, PLAIN_URL), "  " + foot, ""]
     if code:
         c = Canvas(len(code[0]), len(code) + len(code) % 2)
         c.box(0, 0, c.w, c.h, QR_LIGHT)
@@ -2213,7 +2224,7 @@ def show_status():
     print("fallback   " + MODES.get(st["mode"], st["mode"]))
     if st["state"] == "ap":
         print("connected  %d" % st["clients"])
-        print("open       http://%s:%d" % (st["address"], PORT))
+        print("open       %s (or %s)" % (URL, PLAIN_URL))
     print("country    " + (st.get("country") or "not set; sudo raspi-config, Localisation Options, WLAN Country"))
 
 
@@ -2324,12 +2335,29 @@ WIFIDHCP
 [Unit]
 Description=Addresses for the fallback Wi-Fi on %i
 # Started and stopped by rx-wifi, with the access point.
+Wants=rx-wifi-name@%i.service
 
 [Service]
 ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/rx/wifi-dnsmasq.conf --interface=%i
 Restart=on-failure
 RestartSec=2
 WIFIDHCPUNIT
+    # .local, over mDNS: phones ask the Wi-Fi itself for those names. They may
+    # send any other name to mobile data, since this network offers no DNS.
+    write_file /etc/systemd/system/rx-wifi-name@.service 0644 <<'WIFINAMEUNIT'
+[Unit]
+Description=The name cp.local on the fallback Wi-Fi on %i
+# Comes and goes with the addresses.
+BindsTo=rx-wifi-dhcp@%i.service
+After=rx-wifi-dhcp@%i.service avahi-daemon.service
+Wants=avahi-daemon.service
+
+[Service]
+ExecStart=/usr/bin/avahi-publish -a -R cp.local 10.0.0.1
+DynamicUser=yes
+Restart=always
+RestartSec=5
+WIFINAMEUNIT
     write_file /etc/systemd/system/rx-wifi.service 0644 <<'WIFIUNIT'
 [Unit]
 Description=Fallback Wi-Fi: an access point when no saved network is in range
@@ -2376,7 +2404,7 @@ WIFIUNIT
       warn "NetworkManager is not running, so there is no fallback Wi-Fi"
       note "Fallback Wi-Fi needs NetworkManager, which is not running here. Everything else works without it. To use it, move Wi-Fi to NetworkManager (sudo raspi-config, Advanced Options, Network Config), then reboot."
     fi
-    if ! $DRY_RUN && ! grep -qs 'set ap_ifs' /etc/rx/firewall.nft; then
+    if ! $DRY_RUN && ! grep -qs 'ap_ifs.*dport 5353' /etc/rx/firewall.nft; then
       warn "the firewall rules don't admit DHCP for the fallback Wi-Fi yet — run --only firewall"
     fi
     # Which radio rules apply is the owner's to say, as with LORA_REGION; the
@@ -2389,7 +2417,7 @@ WIFIUNIT
     esac
 
     log "fallback Wi-Fi installed (radio wifi)"
-    note "Fallback Wi-Fi: with no saved network in range for about 30 seconds, the uConsole makes its own and shows the name and password on its screen. rxd is then at http://10.0.0.1:8073. 'radio wifi' shows the screen again, 'radio wifi on' tries it now, 'radio wifi set' changes the name or password. The screen opens by itself only after the next login to i3 (reboot)."
+    note "Fallback Wi-Fi: with no saved network in range for about 30 seconds, the uConsole makes its own and shows the name and password on its screen. rxd is then at http://cp.local (or http://10.0.0.1). 'radio wifi' shows the screen again, 'radio wifi on' tries it now, 'radio wifi set' changes the name or password. The screen opens by itself only after the next login to i3 (reboot)."
   fi
 
   # ------------------------------------------------------------------ claude
